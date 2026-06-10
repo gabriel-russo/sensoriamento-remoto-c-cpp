@@ -39,17 +39,19 @@
 
 # debug information files
 *.dwo
-
-# Pastas
+*.db
 .idea
 .vscode
 data/
-
-# Binarios
+build/
+*.kdev4
 rgb
 numero_digital
 *.txt
+!CMakeLists.txt
 .fleet
 .idea
 .vscode
+*.tif
+*.tiff
 

@@ -18,11 +18,19 @@ class RasterQP : public QMainWindow
 public:
   explicit RasterQP ( QWidget *parent = nullptr );
   ~RasterQP() override;
+
 public:
-  QGraphicsView* getGraphicsView() const;
+  QGraphicsScene* getScene() const;
+  void plot ( bool clear ) const;
 
 private:
   const std::unique_ptr<Ui::RasterQP> m_ui;
+  QImage *raster = nullptr;
+  QGraphicsScene *scene = nullptr;
+
+private slots:
+  void on_actionCarregar_triggered();
+  void on_actionNegativo_triggered();
 };
 
 #endif // RASTERQP_H
