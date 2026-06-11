@@ -1,5 +1,6 @@
 #include "rasterqp.h"
 #include "ui_rasterqp.h"
+#include "ImageProcessing.h"
 #include <QFileDialog>
 
 RasterQP::RasterQP ( QWidget *parent )
@@ -55,13 +56,13 @@ void RasterQP::on_actionCarregar_triggered()
 
       if ( this->raster == nullptr )
       {
-        this->raster = new QImage ( path.c_str() );
+        this->raster = new QImage ( QImage ( path.c_str() ).convertToFormat ( QImage::Format_Grayscale8 ) );
         this->plot();
         return;
       }
 
       delete this->raster;
-      this->raster = new QImage ( path.c_str() );
+      this->raster = new QImage ( QImage ( path.c_str() ).convertToFormat ( QImage::Format_Grayscale8 ) );
       this->plot ( true );
     }
   }
@@ -69,11 +70,11 @@ void RasterQP::on_actionCarregar_triggered()
 
 void RasterQP::on_actionNegativo_triggered()
 {
-  return;
+  if ( this->raster != nullptr )
+  {
+    ImageProcessing::negative ( *this->raster );
+    this->plot ( true );
+  }
 }
 
 #include "moc_rasterqp.cpp"
-
-
-
-

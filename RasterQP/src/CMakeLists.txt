@@ -2,6 +2,7 @@ qt_add_executable(rasterqp
     main.cpp
     rasterqp.ui
     rasterqp.cpp
+    ImageProcessing.cpp
 )
 
 # Use the Widgets module from Qt 6.
