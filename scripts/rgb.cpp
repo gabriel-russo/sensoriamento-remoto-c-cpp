@@ -1,7 +1,6 @@
 // Copyright (C) 2025 Gabriel Russo
 // See end of file for extended copyright information.
 
-#include <errno.h>
 #include <gdal/gdal_priv.h>
 #include <iostream>
 #include <memory>
