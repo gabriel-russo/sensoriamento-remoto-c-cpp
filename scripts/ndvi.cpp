@@ -1,0 +1,188 @@
+// Copyright (C) 2026 Gabriel Russo
+// See end of file for extended copyright information.
+
+#include <filesystem>
+#include <gdal/gdal_priv.h>
+#include <iostream>
+#include <memory>
+#include <vector>
+
+static std::unique_ptr<GDALDataset> open(const std::filesystem::path &raster_path) noexcept
+{
+    GDALDataset *ds = GDALDataset::FromHandle(GDALOpen(raster_path.c_str(), GA_ReadOnly));
+
+    if (!ds)
+    {
+        return std::unique_ptr<GDALDataset>(nullptr);
+    }
+
+    return std::unique_ptr<GDALDataset>(ds);
+}
+
+static std::unique_ptr<GDALDataset> copy_and_add_more_bands(GDALDataset &src, std::filesystem::path &dst,
+                                                            const int &count, GDALDataType &&dtype) noexcept
+{
+    if (count < 1)
+    {
+        return std::unique_ptr<GDALDataset>(nullptr);
+    }
+
+    /* Criando novo dataset a partir do src */
+    GDALDriver *driver = src.GetDriver();
+
+    std::unique_ptr<GDALDataset> dst_ds(
+        driver->Create(dst.c_str(), src.GetRasterXSize(), src.GetRasterYSize(), count, dtype, nullptr));
+
+    if (!dst_ds)
+    {
+        return std::unique_ptr<GDALDataset>(nullptr);
+    }
+
+    /*  Georreferenciamento */
+    double geotransform[6];
+    src.GetGeoTransform(geotransform);
+    dst_ds->SetSpatialRef(src.GetSpatialRef());
+    dst_ds->SetGeoTransform(geotransform);
+
+    /* NoData para cada nova banda */
+    double noData = src.GetRasterBand(1)->GetNoDataValue();
+
+    for (int i = 1; i <= count; i++)
+    {
+        dst_ds->GetRasterBand(i)->SetNoDataValue(noData);
+    }
+
+    return dst_ds;
+}
+
+int main(int argc, char *argv[])
+{
+    if (argc < 2)
+    {
+        return 1;
+    }
+
+    GDALAllRegister();
+
+    std::filesystem::path red(argv[1]);
+
+    if (!std::filesystem::is_regular_file(red))
+    {
+        return 1;
+    }
+
+    std::filesystem::path nir(argv[2]);
+
+    if (!std::filesystem::is_regular_file(nir))
+    {
+        return 1;
+    }
+
+    std::unique_ptr<GDALDataset> r_ds = open(red);
+    std::unique_ptr<GDALDataset> nir_ds = open(nir);
+
+    if (!r_ds || !nir_ds)
+    {
+        return 1;
+    }
+
+    std::filesystem::path dst("ndvi.tif");
+
+    std::unique_ptr<GDALDataset> ndvi_ds = copy_and_add_more_bands(*r_ds, dst, 1, GDT_Float32);
+
+    if (!ndvi_ds)
+    {
+        std::cerr << "Error ao criar dataset do ndvi" << std::endl;
+        return 1;
+    }
+
+    /* Processando NDVI */
+    double noData = r_ds->GetRasterBand(1)->GetNoDataValue();
+
+    int width = r_ds->GetRasterXSize();
+
+    std::vector<GInt16> r_data;
+    r_data.resize(static_cast<unsigned long>(width));
+
+    std::vector<GInt16> nir_data;
+    nir_data.resize(static_cast<unsigned long>(width));
+
+    std::vector<float> out_data;
+    out_data.resize(static_cast<unsigned long>(width));
+
+    for (int i = 0; i < r_ds->GetRasterYSize(); i++)
+    {
+        auto r_err = r_ds->GetRasterBand(1)->RasterIO(GF_Read,       // Modo leitura
+                                                      0,             // offset X
+                                                      i,             // offset y
+                                                      width,         // largura da janela
+                                                      1,             // altura janela
+                                                      r_data.data(), // buffer de destino
+                                                      width,         // largura do buffer
+                                                      1,             // altura do buffer
+                                                      GDT_Int16,     // tipo dos dados no buffer
+                                                      0, 0, nullptr);
+
+        if (r_err)
+        {
+            std::cerr << r_err << std::endl;
+            return 1;
+        }
+
+        auto nir_err = nir_ds->GetRasterBand(1)->RasterIO(GF_Read, 0, i, width, 1, nir_data.data(), width, 1, GDT_Int16,
+                                                          0, 0, nullptr);
+
+        if (nir_err)
+        {
+            std::cerr << nir_err << std::endl;
+            return 1;
+        }
+
+        for (int j = 0; j < r_ds->GetRasterXSize(); j++)
+        {
+            const auto r_pixel = static_cast<float>(r_data[j]);
+            const auto nir_pixel = static_cast<float>(nir_data[j]);
+
+            if (r_pixel + nir_pixel != 0.0f)
+            {
+                out_data[j] = (nir_pixel - r_pixel) / (nir_pixel + r_pixel);
+                continue;
+            }
+
+            out_data[j] = nir_pixel - r_pixel;
+        }
+
+        auto ndvi_err = ndvi_ds->GetRasterBand(1)->RasterIO(GF_Write, 0, i, width, 1, out_data.data(), width, 1,
+                                                            GDT_Float32, 0, 0, nullptr);
+
+        if (ndvi_err)
+        {
+            std::cerr << ndvi_err << std::endl;
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+// MIT License
+//
+// Copyright (C) 2026 Gabriel Russo
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
