@@ -1,79 +1,14 @@
 // Copyright (C) 2026 Gabriel Russo
 // See end of file for extended copyright information.
 
-#include <filesystem>
+#include "utils.hpp"
 #include <iostream>
-#include <memory>
-#include <vector>
-#include <gdal/gdal_priv.h>
-#include <opencv2/core.hpp>
-#include <opencv2/imgproc.hpp>
-
-static std::unique_ptr<GDALDataset> open(const std::filesystem::path &raster_path) noexcept
-{
-    GDALDataset *ds = GDALDataset::FromHandle(GDALOpen(raster_path.c_str(), GA_ReadOnly));
-
-    if (!ds)
-    {
-        return std::unique_ptr<GDALDataset>(nullptr);
-    }
-
-    return std::unique_ptr<GDALDataset>(ds);
-}
-
-static std::unique_ptr<GDALDataset> copy_and_add_more_bands(GDALDataset &src, std::filesystem::path &dst,
-                                                            const int &count, GDALDataType &&dtype) noexcept
-{
-    if (count < 1)
-    {
-        return std::unique_ptr<GDALDataset>(nullptr);
-    }
-
-    /* Criando novo dataset a partir do src */
-    GDALDriver *driver = src.GetDriver();
-
-    std::unique_ptr<GDALDataset> dst_ds(
-        driver->Create(dst.c_str(), src.GetRasterXSize(), src.GetRasterYSize(), count, dtype, nullptr));
-
-    if (!dst_ds)
-    {
-        return std::unique_ptr<GDALDataset>(nullptr);
-    }
-
-    /*  Georreferenciamento */
-    double geotransform[6];
-    src.GetGeoTransform(geotransform);
-    dst_ds->SetSpatialRef(src.GetSpatialRef());
-    dst_ds->SetGeoTransform(geotransform);
-
-    /* NoData para cada nova banda */
-    double noData = src.GetRasterBand(1)->GetNoDataValue();
-
-    for (int i = 1; i <= count; i++)
-    {
-        dst_ds->GetRasterBand(i)->SetNoDataValue(noData);
-    }
-
-    return dst_ds;
-}
-
-static void enhance(std::vector<uint16_t> &img) noexcept
-{
-    cv::Mat src = cv::Mat(1, static_cast<int>(img.size()), CV_16UC1, img.data());
-
-    cv::Mat dst;
-
-    auto clahe = cv::createCLAHE(40, cv::Size(7, 1));
-
-    clahe->apply(src, dst);
-
-    dst.copyTo(src);
-}
 
 int main(int argc, char *argv[])
 {
     if (argc < 2)
     {
+        std::cerr << "./ndvi <banda vermelha> <banda nir>" << std::endl;
         return 1;
     }
 
@@ -93,8 +28,8 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    std::unique_ptr<GDALDataset> r_ds = open(red);
-    std::unique_ptr<GDALDataset> nir_ds = open(nir);
+    std::unique_ptr<GDALDataset> r_ds = sr::open(red);
+    std::unique_ptr<GDALDataset> nir_ds = sr::open(nir);
 
     if (!r_ds || !nir_ds)
     {
@@ -103,7 +38,7 @@ int main(int argc, char *argv[])
 
     std::filesystem::path dst("ndvi.tif");
 
-    std::unique_ptr<GDALDataset> ndvi_ds = copy_and_add_more_bands(*r_ds, dst, 1, GDT_Float32);
+    std::unique_ptr<GDALDataset> ndvi_ds = sr::copy_and_add_more_bands(*r_ds, dst, 1, GDT_Float32);
 
     if (!ndvi_ds)
     {
@@ -140,7 +75,7 @@ int main(int argc, char *argv[])
             return 1;
         }
 
-        enhance(r_data);
+        sr::enhance(r_data);
 
         auto nir_err =
             nir_ds->GetRasterBand(1)->RasterIO(GF_Read, 0, static_cast<int>(i), static_cast<int>(width), 1,
@@ -152,7 +87,7 @@ int main(int argc, char *argv[])
             return 1;
         }
 
-        enhance(nir_data);
+        sr::enhance(nir_data);
 
         for (size_t j = 0; j < width; j++)
         {
