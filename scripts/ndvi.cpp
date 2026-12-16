@@ -2,10 +2,12 @@
 // See end of file for extended copyright information.
 
 #include <filesystem>
-#include <gdal/gdal_priv.h>
 #include <iostream>
 #include <memory>
 #include <vector>
+#include <gdal/gdal_priv.h>
+#include <opencv2/core.hpp>
+#include <opencv2/imgproc.hpp>
 
 static std::unique_ptr<GDALDataset> open(const std::filesystem::path &raster_path) noexcept
 {
@@ -55,6 +57,19 @@ static std::unique_ptr<GDALDataset> copy_and_add_more_bands(GDALDataset &src, st
     return dst_ds;
 }
 
+static void enhance(std::vector<uint16_t> &img) noexcept
+{
+    cv::Mat src = cv::Mat(1, static_cast<int>(img.size()), CV_16UC1, img.data());
+
+    cv::Mat dst;
+
+    auto clahe = cv::createCLAHE(40, cv::Size(7, 1));
+
+    clahe->apply(src, dst);
+
+    dst.copyTo(src);
+}
+
 int main(int argc, char *argv[])
 {
     if (argc < 2)
@@ -97,30 +112,26 @@ int main(int argc, char *argv[])
     }
 
     /* Processando NDVI */
-    double noData = r_ds->GetRasterBand(1)->GetNoDataValue();
+    const auto width = static_cast<size_t>(r_ds->GetRasterXSize());
+    const auto height = static_cast<size_t>(r_ds->GetRasterYSize());
 
-    int width = r_ds->GetRasterXSize();
+    std::vector<uint16_t> r_data(width, 0);
 
-    std::vector<GInt16> r_data;
-    r_data.resize(static_cast<unsigned long>(width));
+    std::vector<uint16_t> nir_data(width, 0);
 
-    std::vector<GInt16> nir_data;
-    nir_data.resize(static_cast<unsigned long>(width));
+    std::vector<float> out_data(width, 0);
 
-    std::vector<float> out_data;
-    out_data.resize(static_cast<unsigned long>(width));
-
-    for (int i = 0; i < r_ds->GetRasterYSize(); i++)
+    for (size_t i = 0; i < height; i++)
     {
-        auto r_err = r_ds->GetRasterBand(1)->RasterIO(GF_Read,       // Modo leitura
-                                                      0,             // offset X
-                                                      i,             // offset y
-                                                      width,         // largura da janela
-                                                      1,             // altura janela
-                                                      r_data.data(), // buffer de destino
-                                                      width,         // largura do buffer
-                                                      1,             // altura do buffer
-                                                      GDT_Int16,     // tipo dos dados no buffer
+        auto r_err = r_ds->GetRasterBand(1)->RasterIO(GF_Read,
+                                                      0,                       // offset X
+                                                      static_cast<int>(i),     // offset y
+                                                      static_cast<int>(width), // largura da janela
+                                                      1,                       // altura janela
+                                                      r_data.data(),           // buffer de destino
+                                                      static_cast<int>(width), // largura do buffer
+                                                      1,                       // altura do buffer
+                                                      GDT_UInt16,              // tipo dos dados no buffer
                                                       0, 0, nullptr);
 
         if (r_err)
@@ -129,8 +140,11 @@ int main(int argc, char *argv[])
             return 1;
         }
 
-        auto nir_err = nir_ds->GetRasterBand(1)->RasterIO(GF_Read, 0, i, width, 1, nir_data.data(), width, 1, GDT_Int16,
-                                                          0, 0, nullptr);
+        enhance(r_data);
+
+        auto nir_err =
+            nir_ds->GetRasterBand(1)->RasterIO(GF_Read, 0, static_cast<int>(i), static_cast<int>(width), 1,
+                                               nir_data.data(), static_cast<int>(width), 1, GDT_UInt16, 0, 0, nullptr);
 
         if (nir_err)
         {
@@ -138,7 +152,9 @@ int main(int argc, char *argv[])
             return 1;
         }
 
-        for (int j = 0; j < r_ds->GetRasterXSize(); j++)
+        enhance(nir_data);
+
+        for (size_t j = 0; j < width; j++)
         {
             const auto r_pixel = static_cast<float>(r_data[j]);
             const auto nir_pixel = static_cast<float>(nir_data[j]);
@@ -152,8 +168,9 @@ int main(int argc, char *argv[])
             out_data[j] = nir_pixel - r_pixel;
         }
 
-        auto ndvi_err = ndvi_ds->GetRasterBand(1)->RasterIO(GF_Write, 0, i, width, 1, out_data.data(), width, 1,
-                                                            GDT_Float32, 0, 0, nullptr);
+        auto ndvi_err = ndvi_ds->GetRasterBand(1)->RasterIO(GF_Write, 0, static_cast<int>(i), static_cast<int>(width),
+                                                            1, out_data.data(), static_cast<int>(width), 1, GDT_Float32,
+                                                            0, 0, nullptr);
 
         if (ndvi_err)
         {
