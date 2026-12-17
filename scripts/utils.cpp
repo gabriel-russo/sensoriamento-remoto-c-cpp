@@ -107,3 +107,30 @@ void sr::show_info(GDALDataset &ds) noexcept
 
     printf("---> SRC: %s\n", proj);
 }
+
+bool sr::read(GDALDataset &src, void *vec, int band_number, int rows_qty, int columns_qty, GDALDataType dtype) noexcept
+{
+    auto err = src.GetRasterBand(band_number)
+                   ->RasterIO(GF_Read, 0, 0, columns_qty, rows_qty, vec, columns_qty, rows_qty, dtype, 0, 0, nullptr);
+
+    if (err)
+    {
+        return false;
+    }
+
+    return true;
+}
+
+bool sr::read_line(GDALDataset &src, void *vec, int band_number, int row_size, int row_number,
+                   GDALDataType dtype) noexcept
+{
+    auto err = src.GetRasterBand(band_number)
+                   ->RasterIO(GF_Read, 0, row_number, row_size, 1, vec, row_size, 1, dtype, 0, 0, nullptr);
+
+    if (err)
+    {
+        return false;
+    }
+
+    return true;
+}

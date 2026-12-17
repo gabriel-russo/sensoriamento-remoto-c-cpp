@@ -19,6 +19,11 @@ bool copy_data(GDALDataset &src, GDALDataset &dst, int src_band_n = 1, int dst_b
 void enhance(std::vector<uint16_t> &img) noexcept;
 
 void show_info(GDALDataset &ds) noexcept;
+
+bool read(GDALDataset &src, void *vec, int band_number, int rows_qty, int columns_qty, GDALDataType dtype) noexcept;
+
+bool read_line(GDALDataset &src, void *vec, int band_number, int row_size, int row_number, GDALDataType dtype) noexcept;
+
 } // namespace sr
 
 #endif
