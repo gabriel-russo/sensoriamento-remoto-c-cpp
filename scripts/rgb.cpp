@@ -1,7 +1,7 @@
 // Copyright (C) 2025 Gabriel Russo
 // See end of file for extended copyright information.
 
-#include "utils.hpp"
+#include "io.hpp"
 #include <iostream>
 
 int main(int argc, const char *argv[])
@@ -21,9 +21,9 @@ int main(int argc, const char *argv[])
 
     const std::filesystem::path banda_b(argv[3]);
 
-    std::unique_ptr<GDALDataset> r_ds = sr::open(banda_r);
-    std::unique_ptr<GDALDataset> g_ds = sr::open(banda_g);
-    std::unique_ptr<GDALDataset> b_ds = sr::open(banda_b);
+    std::unique_ptr<GDALDataset> r_ds = io::open(banda_r);
+    std::unique_ptr<GDALDataset> g_ds = io::open(banda_g);
+    std::unique_ptr<GDALDataset> b_ds = io::open(banda_b);
 
     if (!r_ds || !g_ds || !b_ds)
     {
@@ -35,21 +35,21 @@ int main(int argc, const char *argv[])
 
     auto dtype = r_ds->GetRasterBand(1)->GetRasterDataType();
 
-    std::unique_ptr<GDALDataset> out_ds = sr::copy_and_add_more_bands(*r_ds, multispectral, 3, dtype);
+    std::unique_ptr<GDALDataset> out_ds = io::copy_and_add_more_bands(*r_ds, multispectral, 3, dtype);
 
-    if (!sr::copy_data(*r_ds, *out_ds, 1, 1, dtype))
+    if (!io::copy_data(*r_ds, *out_ds, 1, 1, dtype))
     {
         std::cout << "Erro ao ler copiar dados do vermelho!" << std::endl;
         return 1;
     }
 
-    if (!sr::copy_data(*g_ds, *out_ds, 1, 2, dtype))
+    if (!io::copy_data(*g_ds, *out_ds, 1, 2, dtype))
     {
         std::cout << "Erro ao ler copiar dados do verde!" << std::endl;
         return 1;
     }
 
-    if (!sr::copy_data(*b_ds, *out_ds, 1, 3, dtype))
+    if (!io::copy_data(*b_ds, *out_ds, 1, 3, dtype))
     {
         std::cout << "Erro ao ler copiar dados do azul!" << std::endl;
         return 1;

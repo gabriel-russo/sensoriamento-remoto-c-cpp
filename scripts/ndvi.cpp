@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Gabriel Russo
 // See end of file for extended copyright information.
 
-#include "utils.hpp"
+#include "io.hpp"
+#include "pdi.hpp"
 #include <iostream>
 
 int main(int argc, char *argv[])
@@ -28,8 +29,8 @@ int main(int argc, char *argv[])
         return 1;
     }
 
-    std::unique_ptr<GDALDataset> r_ds = sr::open(red);
-    std::unique_ptr<GDALDataset> nir_ds = sr::open(nir);
+    std::unique_ptr<GDALDataset> r_ds = io::open(red);
+    std::unique_ptr<GDALDataset> nir_ds = io::open(nir);
 
     if (!r_ds || !nir_ds)
     {
@@ -38,7 +39,7 @@ int main(int argc, char *argv[])
 
     std::filesystem::path dst("ndvi.tif");
 
-    std::unique_ptr<GDALDataset> ndvi_ds = sr::copy_and_add_more_bands(*r_ds, dst, 1, GDT_Float32);
+    std::unique_ptr<GDALDataset> ndvi_ds = io::copy_and_add_more_bands(*r_ds, dst, 1, GDT_Float32);
 
     if (!ndvi_ds)
     {
@@ -75,7 +76,7 @@ int main(int argc, char *argv[])
             return 1;
         }
 
-        sr::enhance(r_data);
+        pdi::enhance(r_data);
 
         auto nir_err =
             nir_ds->GetRasterBand(1)->RasterIO(GF_Read, 0, static_cast<int>(i), static_cast<int>(width), 1,
@@ -87,7 +88,7 @@ int main(int argc, char *argv[])
             return 1;
         }
 
-        sr::enhance(nir_data);
+        pdi::enhance(nir_data);
 
         for (size_t j = 0; j < width; j++)
         {

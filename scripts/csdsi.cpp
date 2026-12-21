@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Gabriel Russo
 // See end of file for extended copyright information.
 
-#include "utils.hpp"
+#include "io.hpp"
 #include <iostream>
 
 int main(int argc, char *argv[])
@@ -20,10 +20,10 @@ int main(int argc, char *argv[])
     const std::filesystem::path b_path(argv[3]);
     const std::filesystem::path nir_path(argv[4]);
 
-    std::unique_ptr<GDALDataset> r_ds = sr::open(r_path);
-    std::unique_ptr<GDALDataset> g_ds = sr::open(g_path);
-    std::unique_ptr<GDALDataset> b_ds = sr::open(b_path);
-    std::unique_ptr<GDALDataset> nir_ds = sr::open(nir_path);
+    std::unique_ptr<GDALDataset> r_ds = io::open(r_path);
+    std::unique_ptr<GDALDataset> g_ds = io::open(g_path);
+    std::unique_ptr<GDALDataset> b_ds = io::open(b_path);
+    std::unique_ptr<GDALDataset> nir_ds = io::open(nir_path);
 
     const auto width = static_cast<size_t>(r_ds->GetRasterXSize());
     const auto height = static_cast<size_t>(r_ds->GetRasterYSize());
@@ -36,25 +36,25 @@ int main(int argc, char *argv[])
 
     const auto noData = static_cast<uint16_t>(r_ds->GetRasterBand(1)->GetNoDataValue());
 
-    if (!sr::read(*r_ds, r_data.data(), 1, static_cast<int>(height), static_cast<int>(width), GDT_UInt16))
+    if (!io::read(*r_ds, r_data.data(), 1, static_cast<int>(height), static_cast<int>(width), GDT_UInt16))
     {
         std::cerr << "ERROR: Banda vermelha." << std::endl;
         return 1;
     }
 
-    if (!sr::read(*g_ds, g_data.data(), 1, static_cast<int>(height), static_cast<int>(width), GDT_UInt16))
+    if (!io::read(*g_ds, g_data.data(), 1, static_cast<int>(height), static_cast<int>(width), GDT_UInt16))
     {
         std::cerr << "ERROR: Banda verde." << std::endl;
         return 1;
     }
 
-    if (!sr::read(*b_ds, b_data.data(), 1, static_cast<int>(height), static_cast<int>(width), GDT_UInt16))
+    if (!io::read(*b_ds, b_data.data(), 1, static_cast<int>(height), static_cast<int>(width), GDT_UInt16))
     {
         std::cerr << "ERROR: Banda azul." << std::endl;
         return 1;
     }
 
-    if (!sr::read(*nir_ds, nir_data.data(), 1, static_cast<int>(height), static_cast<int>(width), GDT_UInt16))
+    if (!io::read(*nir_ds, nir_data.data(), 1, static_cast<int>(height), static_cast<int>(width), GDT_UInt16))
     {
         std::cerr << "ERROR: Banda nir." << std::endl;
         return 1;
@@ -86,7 +86,7 @@ int main(int argc, char *argv[])
     const auto T1 = 1.0f;
 
     // T2 = média_CI2 + t2_coef * (máximo_CI2 - média_CI2)
-    const auto T2 = CI2_AVG + 0.025f * (CI2_MAX - CI2_AVG);
+    const auto T2 = CI2_AVG + 0.1f * (CI2_MAX - CI2_AVG);
 
     for (size_t i = 0; i < width * height; i++)
     {
@@ -115,7 +115,7 @@ int main(int argc, char *argv[])
 
     const std::filesystem::path dst_path("mask.tif");
 
-    std::unique_ptr<GDALDataset> dst_ds = sr::copy_and_add_more_bands(*r_ds, dst_path, 1, GDT_Byte);
+    std::unique_ptr<GDALDataset> dst_ds = io::copy_and_add_more_bands(*r_ds, dst_path, 1, GDT_Byte);
 
     auto dst_err = dst_ds->GetRasterBand(1)->RasterIO(GF_Write, 0, 0, static_cast<int>(width), static_cast<int>(height),
                                                       mask_data.data(), static_cast<int>(width),

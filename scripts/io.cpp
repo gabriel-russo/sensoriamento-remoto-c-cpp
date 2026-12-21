@@ -1,8 +1,6 @@
-#include "utils.hpp"
-#include <opencv2/core.hpp>
-#include <opencv2/imgproc.hpp>
+#include "io.hpp"
 
-std::unique_ptr<GDALDataset> sr::open(const std::filesystem::path &raster_path) noexcept
+std::unique_ptr<GDALDataset> io::open(const std::filesystem::path &raster_path) noexcept
 {
     GDALDataset *ds = GDALDataset::FromHandle(GDALOpen(raster_path.c_str(), GA_ReadOnly));
 
@@ -14,7 +12,7 @@ std::unique_ptr<GDALDataset> sr::open(const std::filesystem::path &raster_path) 
     return std::unique_ptr<GDALDataset>(ds);
 }
 
-std::unique_ptr<GDALDataset> sr::copy_and_add_more_bands(GDALDataset &src, const std::filesystem::path &dst, int count,
+std::unique_ptr<GDALDataset> io::copy_and_add_more_bands(GDALDataset &src, const std::filesystem::path &dst, int count,
                                                          GDALDataType dtype) noexcept
 {
     if (count < 1)
@@ -50,7 +48,7 @@ std::unique_ptr<GDALDataset> sr::copy_and_add_more_bands(GDALDataset &src, const
     return dst_ds;
 }
 
-bool sr::copy_data(GDALDataset &src, GDALDataset &dst, int src_band_n, int dst_band_n, GDALDataType dtype) noexcept
+bool io::copy_data(GDALDataset &src, GDALDataset &dst, int src_band_n, int dst_band_n, GDALDataType dtype) noexcept
 {
     auto *in_band = src.GetRasterBand(src_band_n);
 
@@ -76,20 +74,7 @@ bool sr::copy_data(GDALDataset &src, GDALDataset &dst, int src_band_n, int dst_b
     return true;
 }
 
-void sr::enhance(std::vector<uint16_t> &img) noexcept
-{
-    cv::Mat src = cv::Mat(1, static_cast<int>(img.size()), CV_16UC1, img.data());
-
-    cv::Mat dst;
-
-    auto clahe = cv::createCLAHE(40, cv::Size(7, 1));
-
-    clahe->apply(src, dst);
-
-    dst.copyTo(src);
-}
-
-void sr::show_info(GDALDataset &ds) noexcept
+void io::show_info(GDALDataset &ds) noexcept
 {
     printf("---> Informações do Driver:\n Nome curto: %s | Nome longo: %s\n", ds.GetDriver()->GetDescription(),
            ds.GetDriver()->GetMetadataItem(GDAL_DMD_LONGNAME));
@@ -108,7 +93,7 @@ void sr::show_info(GDALDataset &ds) noexcept
     printf("---> SRC: %s\n", proj);
 }
 
-bool sr::read(GDALDataset &src, void *vec, int band_number, int rows_qty, int columns_qty, GDALDataType dtype) noexcept
+bool io::read(GDALDataset &src, void *vec, int band_number, int rows_qty, int columns_qty, GDALDataType dtype) noexcept
 {
     auto err = src.GetRasterBand(band_number)
                    ->RasterIO(GF_Read, 0, 0, columns_qty, rows_qty, vec, columns_qty, rows_qty, dtype, 0, 0, nullptr);
@@ -121,7 +106,7 @@ bool sr::read(GDALDataset &src, void *vec, int band_number, int rows_qty, int co
     return true;
 }
 
-bool sr::read_line(GDALDataset &src, void *vec, int band_number, int row_size, int row_number,
+bool io::read_line(GDALDataset &src, void *vec, int band_number, int row_size, int row_number,
                    GDALDataType dtype) noexcept
 {
     auto err = src.GetRasterBand(band_number)
