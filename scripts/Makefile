@@ -2,6 +2,7 @@ CXX = clang++
 CXXFLAGS = -Weverything -Wextra -std=c++17 -Wno-c++98-compat -Wno-unsafe-buffer-usage
 LINK_GDAL = -lgdal
 LINK_CV2 = -lopencv_core -lopencv_imgproc
+LINK_NETCDF = -lnetcdf_c++4 -lnetcdf
 
 raster:
 	$(CXX) $(CXXFLAGS) raster.cpp -o raster $(LINK_GDAL)
@@ -21,6 +22,9 @@ ndvi:
 csdsi:
 	$(CXX) $(CXXFLAGS) csdsi.cpp io.cpp -o csdsi $(LINK_GDAL)
 
+goes:
+	$(CXX) $(CXXFLAGS) goes.cpp io.cpp -o goes $(LINK_NETCDF) $(LINK_GDAL)
+
 clean:
 	rm -f ./raster
 	rm -f ./rgb
@@ -28,6 +32,7 @@ clean:
 	rm -f ./numero_digital
 	rm -f ./ndvi
 	rm -f ./csdsi
+	rm -f ./goes
 
 .PHONY = format
 format:
