@@ -6,15 +6,6 @@
 #include <gdal/gdal_priv.h>
 #include <gdal/gdalwarper.h>
 #include <netcdf>
-#include <string_view>
-
-// try {
-//     const netCDF::NcGroupAtt att = this->data->getAtt("dataset_name");
-//     att.getValues(this->filename);
-// } catch (netCDF::exceptions::NcException &e) {
-//     std::cerr << e.what() << std::endl;
-//     this->anyError = true;
-// }
 
 class GoesBand
 {
@@ -24,9 +15,9 @@ class GoesBand
     std::unique_ptr<netCDF::NcFile> nc;
     std::unique_ptr<GDALDataset> rad;
     std::vector<double> data;
+    std::uint16_t noData;
     int width = 0;
     int height = 0;
-    double noData = 0.0;
     double kappa0 = 0.0;
     double planck_fk1 = 0.0;
     double planck_fk2 = 0.0;
@@ -42,6 +33,7 @@ class GoesBand
 
         this->rad = io::open("NETCDF:\"" + this->file_path.string() + "\":Rad");
 
+        this->noData = static_cast<std::uint16_t>(this->rad->GetRasterBand(1)->GetNoDataValue());
         this->width = this->rad->GetRasterXSize();
         this->height = this->rad->GetRasterYSize();
 
@@ -72,13 +64,10 @@ class GoesBand
 
     [[nodiscard]] std::string getFilename() const noexcept
     {
-        const std::string fname(this->file_path.filename().string());
-        return fname.substr(0, fname.size() - this->file_path.extension().string().size()); // .nc
-    }
+        const auto fname = this->file_path.filename().string();
+        const auto extname = this->file_path.extension().string();
 
-    [[nodiscard]] std::string getOutputFilename() const noexcept
-    {
-        return this->getFilename() + "_EPSG4326.tiff";
+        return fname.substr(0, fname.length() - extname.length());
     }
 
     [[nodiscard]] double getKappa0() const noexcept
@@ -102,51 +91,24 @@ class GoesBand
         return this->planck_bc2;
     }
 
-    void read() noexcept
+    void process(const double left = -95., const double bottom = -60., const double right = -30.,
+                 const double top = 15.) noexcept
     {
-        GDALRasterBand *band = {this->rad->GetRasterBand(1)};
-        const double scale_factor = {band->GetScale()};
-        const double add_offset = {band->GetOffset()};
-        this->noData = {band->GetNoDataValue()};
-        this->data = {std::vector<double>(static_cast<size_t>(this->width) * static_cast<size_t>(this->height))};
+        /*
+         * Reproject GOES to 4326
+         */
 
-        io::read(*this->rad, this->data.data(), 1, this->height, this->width, GDT_Float64);
-
-        for (double &pixel : this->data)
-        {
-            if (std::fabs(pixel - this->noData) <= std::numeric_limits<double>::epsilon()) // Coisas do C++ ...
-            {
-                if (this->kappa0 > 0.0)
-                {
-                    pixel = {this->kappa0 * (pixel * scale_factor + add_offset)};
-                    continue;
-                }
-
-                if (this->planck_fk1 > 0.0)
-                {
-                    pixel = {(this->planck_fk2 / std::log(this->planck_fk1 / (pixel * scale_factor + add_offset) + 1) -
-                              this->planck_bc1) /
-                             this->planck_bc2};
-                }
-            }
-            pixel = {std::numeric_limits<double>::quiet_NaN()};
-        }
-    }
-
-    void to_planar(const double left = -95., const double bottom = -60., const double right = -30.,
-                   const double top = 15.) const noexcept
-    {
         double geotransform[6];
 
         this->rad->GetGeoTransform(geotransform);
 
         // GeoTransform → (origem_x, pixel_x, rotação_x, origem_y, rotação_y, pixel_y)
 
-        const double dst_pixel_res_deg = std::abs(geotransform[1] / ONE_DEGREE_AS_METERS);
+        const double dst_pixel_res_deg{std::abs(geotransform[1] / ONE_DEGREE_AS_METERS)};
 
-        const int dst_width = static_cast<int>((right - left) / dst_pixel_res_deg);
+        const int dst_width{static_cast<int>((right - left) / dst_pixel_res_deg)};
 
-        const int dst_height = static_cast<int>((top - bottom) / dst_pixel_res_deg);
+        const int dst_height{static_cast<int>((top - bottom) / dst_pixel_res_deg)};
 
         double dst_geotransform[6] = {
             left, (right - left) / dst_width, 0.0, top, 0.0, -(top - bottom) / dst_height,
@@ -156,21 +118,82 @@ class GoesBand
 
         dst_crs.importFromEPSG(4326);
 
-        GDALDriver *driver = GetGDALDriverManager()->GetDriverByName("GTiff");
+        GDALDriver *driver{GetGDALDriverManager()->GetDriverByName("GTiff")};
 
-        std::unique_ptr<GDALDataset> dst(
-            driver->Create(this->getOutputFilename().c_str(), dst_width, dst_height, 1, GDT_Float64, nullptr));
+        const auto tmp_file =
+            std::filesystem::temp_directory_path() / std::filesystem::path(this->getFilename() + ".tiff");
+
+        const std::unique_ptr<GDALDataset> dst(
+            driver->Create(tmp_file.c_str(), dst_width, dst_height, 1, GDT_UInt16, nullptr));
 
         dst->SetGeoTransform(dst_geotransform);
         dst->SetSpatialRef(&dst_crs);
-        dst->GetRasterBand(1)->SetNoDataValue(std::numeric_limits<double>::quiet_NaN());
+        dst->GetRasterBand(1)->SetNoDataValue(this->noData);
 
         // https://gdal.org/en/stable/api/gdalwarp_cpp.html#_CPPv415GDALWarpOptions
-        GDALWarpOptions *opts = GDALCreateWarpOptions();
+        GDALWarpOptions *opts{GDALCreateWarpOptions()};
         opts->papszWarpOptions = CSLSetNameValue(opts->papszWarpOptions, "NUM_THREADS", "ALL_CPUS");
 
         GDALReprojectImage(GDALDataset::ToHandle(this->rad.get()), nullptr, GDALDataset::ToHandle(dst.get()), nullptr,
                            GRA_Cubic, 0.0, 0.0, nullptr, nullptr, opts);
+
+        /*
+         * Convert raw pixels to reflectance
+         */
+
+        auto dst_reflec = io::copy_and_add_more_bands(*dst, this->getFilename() + "_reflectance.tiff", 1, GDT_Float64);
+
+        auto *src_band{this->rad->GetRasterBand(1)};
+        auto *dst_band{dst_reflec->GetRasterBand(1)};
+
+        const auto SCALE_FACTOR{src_band->GetScale()};
+        const auto ADD_OFFSET{src_band->GetOffset()};
+        const auto SRC_NO_DATA{static_cast<std::uint16_t>(src_band->GetNoDataValue())};
+
+        constexpr auto DST_NO_DATA{std::numeric_limits<double>::quiet_NaN()};
+        dst_band->SetNoDataValue(DST_NO_DATA);
+        const auto DST_WIDTH = dst_reflec->GetRasterXSize();
+        const auto DST_HEIGHT = dst_reflec->GetRasterYSize();
+
+        const auto DST_IMG_SIZE = static_cast<size_t>(DST_WIDTH) * static_cast<size_t>(DST_HEIGHT);
+
+        auto rad_data = std::vector<std::uint16_t>(DST_IMG_SIZE);
+        this->data.resize(DST_IMG_SIZE);
+
+        io::read(*dst, rad_data.data(), 1, DST_HEIGHT, DST_WIDTH, GDT_UInt16);
+
+        for (size_t i = 0; i < rad_data.size(); i++)
+        {
+            const auto pixel = rad_data[i];
+
+            if (pixel != SRC_NO_DATA)
+            {
+                if (this->kappa0 > 0.0)
+                {
+                    this->data[i] = this->kappa0 * (pixel * SCALE_FACTOR + ADD_OFFSET);
+                    continue;
+                }
+
+                if (this->planck_fk1 > 0.0)
+                {
+                    this->data[i] =
+                        (this->planck_fk2 / std::log(this->planck_fk1 / (pixel * SCALE_FACTOR + ADD_OFFSET) + 1) -
+                         this->planck_bc1) /
+                        this->planck_bc2;
+                }
+            }
+            this->data[i] = DST_NO_DATA;
+        }
+
+        auto err = dst_band->RasterIO(GF_Write, 0, 0, DST_WIDTH, DST_HEIGHT, this->data.data(), DST_WIDTH, DST_HEIGHT,
+                                      GDT_Float64, 0, 0, nullptr);
+
+        if (err)
+        {
+            std::cerr << "Erro ao escrever arquivo de reflectância." << std::endl;
+        }
+
+        std::filesystem::remove(tmp_file);
     }
 };
 
@@ -196,7 +219,6 @@ int main(int argc, char *argv[])
     auto g = GoesBand(ds_path);
 
     std::cout << "Processando o arquivo: " << g.getFilename() << std::endl
-              << "Arquivo de saída: " << g.getOutputFilename() << std::endl
               << "Kappa0: " << g.getKappa0() << std::endl
               << "Planck FK1: " << g.getPlanck_fk1() << std::endl
               << "Planck FK2: " << g.getPlanck_fk2() << std::endl
@@ -204,9 +226,7 @@ int main(int argc, char *argv[])
               << "Planck BC2: " << g.getPlanck_bc2() << std::endl
               << std::endl;
 
-    g.read();
-
-    g.to_planar();
+    g.process();
 
     return 0;
 }
