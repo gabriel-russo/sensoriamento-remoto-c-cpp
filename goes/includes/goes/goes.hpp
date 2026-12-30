@@ -7,6 +7,9 @@
 #include <netcdf>
 #include <gdal/gdal_priv.h>
 
+extern "C" {
+#include "SolTrack.h"
+}
 
 namespace Goes {
     class Band {
@@ -43,6 +46,8 @@ namespace Goes {
         [[nodiscard]] std::string getMinutes() const noexcept;
 
         [[nodiscard]] std::string getSeconds() const noexcept;
+
+        [[nodiscard]] Time getTime() const noexcept;
 
         [[nodiscard]] double getKappa0() const noexcept;
 

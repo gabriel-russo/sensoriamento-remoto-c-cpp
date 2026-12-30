@@ -19,11 +19,12 @@ int main(int argc, char *argv[]) {
     auto g = Goes::Band(ds_path);
 
     std::cout << "Processando o arquivo: " << g.getFilename() << std::endl
-            << "Ano: " << g.getYear() << std::endl
-            << "Dia: " << g.getDay() << std::endl
-            << "Horas: " << g.getHours() << std::endl
-            << "Minutos: " << g.getMinutes() << std::endl
-            << "Segundos: " << g.getSeconds() << std::endl
+            << "Ano: " << g.getTime().year << std::endl
+            << "Mês: " << g.getTime().month << std::endl
+            << "Dia: " << g.getTime().day << std::endl
+            << "Horas: " << g.getTime().hour << std::endl
+            << "Minutos: " << g.getTime().minute << std::endl
+            << "Segundos: " << g.getTime().second << std::endl
             << "Kappa0: " << g.getKappa0() << std::endl
             << "Planck FK1: " << g.getPlanckFk1() << std::endl
             << "Planck FK2: " << g.getPlanckFk2() << std::endl

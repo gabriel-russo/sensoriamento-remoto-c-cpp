@@ -1,6 +1,8 @@
 #include "goes/goes.hpp"
+#include <array>
 #include "utils/io.hpp"
 #include <gdal/gdalwarper.h>
+#include <cmath>
 
 Goes::Band::Band(const std::filesystem::path &file) noexcept {
     this->file_path = file;
@@ -118,6 +120,27 @@ size_t Goes::Band::getDatePart() const noexcept {
     return this->dataset_name.substr(date_part + 11, 2);
 }
 
+[[nodiscard]] Time Goes::Band::getTime() const noexcept {
+    const int year{std::stoi(this->getYear())};
+    int day{std::stoi(this->getDay())};
+    const int hour{std::stoi(this->getHours())};
+    const int min{std::stoi(this->getMinutes())};
+    const double sec{std::stod(this->getSeconds())};
+
+    const bool leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+
+    const std::array<int, 12> daysInMonth{31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+
+    int month = 0;
+    while (month < 12 && day > daysInMonth[static_cast<size_t>(month)]) {
+        day -= daysInMonth[static_cast<size_t>(month++)];
+    }
+
+    month += 1;
+
+    return {year, month, day, hour, min, sec};
+}
+
 [[nodiscard]] double Goes::Band::getKappa0() const noexcept {
     return this->kappa0;
 }
@@ -210,22 +233,53 @@ void Goes::Band::process(const double left, const double bottom, const double ri
 
     io::read(*dst, rad_data.data(), 1, DST_HEIGHT, DST_WIDTH, GDT_UInt16);
 
+    /* Correção do espalhamento do brilho solar */
+    Time time = this->getTime();
+
     for (size_t i = 0; i < rad_data.size(); i++) {
         const auto pixel{rad_data[i]};
 
-        if (pixel != SRC_NO_DATA) {
-            if (this->kappa0 > 0.0) {
-                data[i] = this->kappa0 * (pixel * SCALE_FACTOR + ADD_OFFSET);
+        if (pixel == SRC_NO_DATA) {
+            data[i] = DST_NO_DATA;
+        }
+
+        /* Rad para Reflec */
+        if (this->kappa0 > 0.0) {
+            int line = static_cast<int>(i) / DST_WIDTH;
+            int column = static_cast<int>(i) % DST_WIDTH;
+
+            double latitude{};
+            double longitude{};
+
+            GDALApplyGeoTransform(dst_geotransform, column + 0.5, line + 0.5, &longitude, &latitude);
+
+            Location loc{};
+            loc.pressure = 101.0;
+            loc.temperature = 283.0;
+            loc.latitude = latitude * M_PI / 180.0; // SolTrack: Se for trabalhar com radianos vai ser tudo radianos...
+            loc.longitude = longitude * M_PI / 180.0;
+
+            Position pos{};
+
+            SolTrack(time, loc, &pos, 0, 0, 0, 0);
+
+            /* Abaixo desse valor o píxel estoura, ainda sim esse valor ta bem alto. */
+            if (pos.altitude > 0.55) {
+                data[i] = (this->kappa0 * (pixel * SCALE_FACTOR + ADD_OFFSET)) / std::sin(pos.altitude);
                 continue;
             }
 
-            if (this->planck_fk1 > 0.0) {
-                data[i] = (this->planck_fk2 / std::log(this->planck_fk1 / (pixel * SCALE_FACTOR + ADD_OFFSET) + 1) -
-                           this->planck_bc1) /
-                          this->planck_bc2;
-            }
+            data[i] = this->kappa0 * (pixel * SCALE_FACTOR + ADD_OFFSET);
+
+            continue;
         }
-        data[i] = DST_NO_DATA;
+
+        /* Temperatura de brilho */
+        if (this->planck_fk1 > 0.0) {
+            data[i] = (this->planck_fk2 / std::log(this->planck_fk1 / (pixel * SCALE_FACTOR + ADD_OFFSET) + 1) -
+                       this->planck_bc1) /
+                      this->planck_bc2;
+        }
     }
 
     /*

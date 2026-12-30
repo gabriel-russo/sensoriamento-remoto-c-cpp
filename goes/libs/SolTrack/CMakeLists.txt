@@ -1,16 +1,30 @@
-set(CMAKE_BUILD_TYPE Release)
+project(SolarPosition LANGUAGES C)
 
-set(SRC_FILES
-        src/SolTrack.c
+include(FetchContent)
+set(FETCHCONTENT_QUIET OFF)
+
+FetchContent_Declare(
+        SolTrack_repository
+        GIT_REPOSITORY https://github.com/MarcvdSluys/SolTrack.git
+        GIT_TAG master
 )
 
-project(SolTrack C)
+FetchContent_GetProperties(SolTrack_repository)
 
-add_library(SolTrack STATIC ${SRC_FILES})
+if (NOT SolTrack_repository_POPULATED)
+    FetchContent_Populate(SolTrack_repository)
+endif ()
 
-target_include_directories(SolTrack PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+add_library(
+        SolTrack STATIC
+        "${soltrack_repository_SOURCE_DIR}/SolTrack.c"
+        "${soltrack_repository_SOURCE_DIR}/SolTrack_RiseSet.c"
+)
 
-target_compile_options(SolTrack PRIVATE -pipe -funroll-all-loops)
+target_include_directories(
+        SolTrack PUBLIC
+        ${soltrack_repository_SOURCE_DIR}
+)
 
-# math.h
-target_link_libraries(SolTrack PRIVATE m)
+set_target_properties(SolTrack PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+target_compile_options(SolTrack PRIVATE -Wall -Wextra -Wnon-gcc)
