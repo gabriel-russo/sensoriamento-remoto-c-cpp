@@ -1,10 +1,13 @@
 #include "goes/goes.hpp"
-#include <array>
 #include "utils/io.hpp"
-#include <gdal/gdalwarper.h>
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <gdal/gdalwarper.h>
+#include <random>
 
-Goes::Band::Band(const std::filesystem::path &file) noexcept {
+Goes::Band::Band(const std::filesystem::path &file) noexcept
+{
     this->file_path = file;
 
     this->nc = std::make_unique<netCDF::NcFile>(file, netCDF::NcFile::read);
@@ -16,9 +19,12 @@ Goes::Band::Band(const std::filesystem::path &file) noexcept {
     this->height = this->rad->GetRasterYSize();
 
     netCDF::NcVar var = this->nc->getVar("kappa0");
-    if (!var.isNull()) {
+    if (!var.isNull())
+    {
         var.getVar(&this->kappa0);
-    } else {
+    }
+    else
+    {
         var = this->nc->getVar("planck_fk1");
         if (!var.isNull())
             var.getVar(&this->planck_fk1);
@@ -37,20 +43,23 @@ Goes::Band::Band(const std::filesystem::path &file) noexcept {
     }
 
     netCDF::NcGroupAtt att = this->nc->getAtt("dataset_name");
-    if (!att.isNull()) {
+    if (!att.isNull())
+    {
         att.getValues(this->dataset_name);
     }
 }
 
-
-size_t Goes::Band::getDatePart() const noexcept {
-    if (this->dataset_name.empty()) {
+size_t Goes::Band::getDatePart() const noexcept
+{
+    if (this->dataset_name.empty())
+    {
         return 0;
     }
 
     size_t date_part{this->dataset_name.find("_s")};
 
-    if (date_part == std::string_view::npos) {
+    if (date_part == std::string_view::npos)
+    {
         return 0;
     }
 
@@ -59,68 +68,91 @@ size_t Goes::Band::getDatePart() const noexcept {
     return date_part;
 }
 
-[[nodiscard]] std::string Goes::Band::getFilename() const noexcept {
+std::filesystem::path Goes::Band::temporary_processing_tiff() const noexcept
+{
+    std::string tmp_filename = this->getFilename(); /* O nome já é complexo por si só, quase uma criptografia */
+    std::random_device rd;
+    std::mt19937 g(rd());
+    std::shuffle(tmp_filename.begin(), tmp_filename.end(), g);
+
+    return std::filesystem::temp_directory_path() / std::filesystem::path(tmp_filename + ".tiff");
+}
+
+[[nodiscard]] std::string Goes::Band::getFilename() const noexcept
+{
     const auto fname{this->file_path.filename().string()};
     const auto extname{this->file_path.extension().string()};
 
     return fname.substr(0, fname.length() - extname.length());
 }
 
-[[nodiscard]] std::string Goes::Band::getDatasetName() const noexcept {
+[[nodiscard]] std::string Goes::Band::getDatasetName() const noexcept
+{
     return this->dataset_name;
 }
 
-[[nodiscard]] std::string Goes::Band::getDay() const noexcept {
+[[nodiscard]] std::string Goes::Band::getDay() const noexcept
+{
     const size_t date_part{this->getDatePart()};
 
-    if (!date_part) {
+    if (!date_part)
+    {
         return "";
     }
 
     return this->dataset_name.substr(date_part + 4, 3);
 }
 
-[[nodiscard]] std::string Goes::Band::getYear() const noexcept {
+[[nodiscard]] std::string Goes::Band::getYear() const noexcept
+{
     const size_t date_part{this->getDatePart()};
 
-    if (!date_part) {
+    if (!date_part)
+    {
         return "";
     }
 
     return this->dataset_name.substr(date_part, 4);
 }
 
-[[nodiscard]] std::string Goes::Band::getHours() const noexcept {
+[[nodiscard]] std::string Goes::Band::getHours() const noexcept
+{
     const size_t date_part{this->getDatePart()};
 
-    if (!date_part) {
+    if (!date_part)
+    {
         return "";
     }
 
     return this->dataset_name.substr(date_part + 7, 2);
 }
 
-[[nodiscard]] std::string Goes::Band::getMinutes() const noexcept {
+[[nodiscard]] std::string Goes::Band::getMinutes() const noexcept
+{
     const size_t date_part{this->getDatePart()};
 
-    if (!date_part) {
+    if (!date_part)
+    {
         return "";
     }
 
     return this->dataset_name.substr(date_part + 9, 2);
 }
 
-[[nodiscard]] std::string Goes::Band::getSeconds() const noexcept {
+[[nodiscard]] std::string Goes::Band::getSeconds() const noexcept
+{
     const size_t date_part{this->getDatePart()};
 
-    if (!date_part) {
+    if (!date_part)
+    {
         return "";
     }
 
     return this->dataset_name.substr(date_part + 11, 2);
 }
 
-[[nodiscard]] Time Goes::Band::getTime() const noexcept {
+[[nodiscard]] Time Goes::Band::getTime() const noexcept
+{
     const int year{std::stoi(this->getYear())};
     int day{std::stoi(this->getDay())};
     const int hour{std::stoi(this->getHours())};
@@ -132,7 +164,8 @@ size_t Goes::Band::getDatePart() const noexcept {
     const std::array<int, 12> daysInMonth{31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
 
     int month = 0;
-    while (month < 12 && day > daysInMonth[static_cast<size_t>(month)]) {
+    while (month < 12 && day > daysInMonth[static_cast<size_t>(month)])
+    {
         day -= daysInMonth[static_cast<size_t>(month++)];
     }
 
@@ -141,35 +174,40 @@ size_t Goes::Band::getDatePart() const noexcept {
     return {year, month, day, hour, min, sec};
 }
 
-[[nodiscard]] double Goes::Band::getKappa0() const noexcept {
+[[nodiscard]] double Goes::Band::getKappa0() const noexcept
+{
     return this->kappa0;
 }
 
-[[nodiscard]] double Goes::Band::getPlanckFk1() const noexcept {
+[[nodiscard]] double Goes::Band::getPlanckFk1() const noexcept
+{
     return this->planck_fk1;
 }
 
-[[nodiscard]] double Goes::Band::getPlanckFk2() const noexcept {
+[[nodiscard]] double Goes::Band::getPlanckFk2() const noexcept
+{
     return this->planck_fk2;
 }
 
-[[nodiscard]] double Goes::Band::getPlanckBc1() const noexcept {
+[[nodiscard]] double Goes::Band::getPlanckBc1() const noexcept
+{
     return this->planck_bc1;
 }
 
-[[nodiscard]] double Goes::Band::getPlanckBc2() const noexcept {
+[[nodiscard]] double Goes::Band::getPlanckBc2() const noexcept
+{
     return this->planck_bc2;
 }
 
-void Goes::Band::process(const double left, const double bottom, const double right,
-                         const double top) const noexcept {
+void Goes::Band::process(const double left, const double bottom, const double right, const double top) const noexcept
+{
     /*
      * Reprojetar GOES para 4326
      */
 
-    double geotransform[6];
+    std::array<double, 6> geotransform{};
 
-    this->rad->GetGeoTransform(geotransform);
+    this->rad->GetGeoTransform(geotransform.data());
 
     // GeoTransform → (origem_x, pixel_x, rotação_x, origem_y, rotação_y, pixel_y)
 
@@ -179,7 +217,7 @@ void Goes::Band::process(const double left, const double bottom, const double ri
 
     const int dst_height{static_cast<int>((top - bottom) / dst_pixel_res_deg)};
 
-    double dst_geotransform[6] = {
+    std::array<double, 6> dst_geotransform = {
         left, (right - left) / dst_width, 0.0, top, 0.0, -(top - bottom) / dst_height,
     };
 
@@ -189,15 +227,12 @@ void Goes::Band::process(const double left, const double bottom, const double ri
 
     GDALDriver *driver{GetGDALDriverManager()->GetDriverByName("GTiff")};
 
-    const auto tmp_file{
-        std::filesystem::temp_directory_path() /
-        std::filesystem::path(this->getFilename() + ".tiff")
-    };
+    const auto tmp_file{this->temporary_processing_tiff()};
 
     const std::unique_ptr<GDALDataset> dst(
         driver->Create(tmp_file.c_str(), dst_width, dst_height, 1, GDT_UInt16, nullptr));
 
-    dst->SetGeoTransform(dst_geotransform);
+    dst->SetGeoTransform(dst_geotransform.data());
     dst->SetSpatialRef(&dst_crs);
     dst->GetRasterBand(1)->SetNoDataValue(this->no_data);
 
@@ -234,48 +269,63 @@ void Goes::Band::process(const double left, const double bottom, const double ri
     io::read(*dst, rad_data.data(), 1, DST_HEIGHT, DST_WIDTH, GDT_UInt16);
 
     /* Correção do espalhamento do brilho solar */
+    constexpr double DEG_TO_RAD = M_PI / 180;
+    Location loc{};
+    loc.pressure = 101.0;
+    loc.temperature = 283.0;
     Time time = this->getTime();
 
-    for (size_t i = 0; i < rad_data.size(); i++) {
+    for (size_t i = 0; i < rad_data.size(); i++)
+    {
         const auto pixel{rad_data[i]};
 
-        if (pixel == SRC_NO_DATA) {
+        if (pixel == SRC_NO_DATA)
+        {
             data[i] = DST_NO_DATA;
         }
 
         /* Rad para Reflec */
-        if (this->kappa0 > 0.0) {
+        if (this->kappa0 > 0.0)
+        {
+            data[i] = this->kappa0 * (pixel * SCALE_FACTOR + ADD_OFFSET);
+
             int line = static_cast<int>(i) / DST_WIDTH;
             int column = static_cast<int>(i) % DST_WIDTH;
 
             double latitude{};
             double longitude{};
 
-            GDALApplyGeoTransform(dst_geotransform, column + 0.5, line + 0.5, &longitude, &latitude);
+            GDALApplyGeoTransform(dst_geotransform.data(), column + 0.5, line + 0.5, &longitude, &latitude);
 
-            Location loc{};
-            loc.pressure = 101.0;
-            loc.temperature = 283.0;
-            loc.latitude = latitude * M_PI / 180.0; // SolTrack: Se for trabalhar com radianos vai ser tudo radianos...
-            loc.longitude = longitude * M_PI / 180.0;
+            loc.latitude = latitude * DEG_TO_RAD; // SolTrack: Se for trabalhar com radianos vai ser tudo radianos...
+            loc.longitude = longitude * DEG_TO_RAD;
 
             Position pos{};
 
             SolTrack(time, loc, &pos, 0, 0, 0, 0);
 
-            /* Abaixo desse valor o píxel estoura, ainda sim esse valor ta bem alto. */
-            if (pos.altitude > 0.55) {
-                data[i] = (this->kappa0 * (pixel * SCALE_FACTOR + ADD_OFFSET)) / std::sin(pos.altitude);
+            /* 0.55 é um limiar ótimo, abaixo disso o píxel estoura. */
+            if (pos.altitude > 0.05)
+            {
+                data[i] = data[i] / std::sin(std::max(pos.altitude, 0.55));
                 continue;
             }
 
-            data[i] = this->kappa0 * (pixel * SCALE_FACTOR + ADD_OFFSET);
+            /* Píxeis bem escuros, um leve brilho */
+            if (pos.altitude > 0)
+            {
+                data[i] = data[i] / 0.67;
+                continue;
+            }
 
+            /* Píxeis noturnos que não servem pra nada. Podem ser substituídos por píxeis de outras bandas. */
+            data[i] = DST_NO_DATA;
             continue;
         }
 
         /* Temperatura de brilho */
-        if (this->planck_fk1 > 0.0) {
+        if (this->planck_fk1 > 0.0)
+        {
             data[i] = (this->planck_fk2 / std::log(this->planck_fk1 / (pixel * SCALE_FACTOR + ADD_OFFSET) + 1) -
                        this->planck_bc1) /
                       this->planck_bc2;
@@ -290,16 +340,17 @@ void Goes::Band::process(const double left, const double bottom, const double ri
     char **metadata{nullptr};
     metadata = CSLAddNameValue(metadata, "DATASET_NAME", this->getDatasetName().c_str());
     metadata = CSLAddNameValue(metadata, "YEAR", this->getYear().c_str());
-    metadata = CSLAddNameValue(metadata, "DAY", this->getDay().c_str());
+    metadata = CSLAddNameValue(metadata, "MONTH", std::to_string(time.month).c_str());
+    metadata = CSLAddNameValue(metadata, "DAY", std::to_string(time.day).c_str());
+    metadata = CSLAddNameValue(metadata, "JULIAN_DAY", this->getDay().c_str());
     metadata = CSLAddNameValue(metadata, "HOURS", this->getHours().c_str());
     metadata = CSLAddNameValue(metadata, "MINUTES", this->getMinutes().c_str());
     metadata = CSLAddNameValue(metadata, "SECONDS", this->getSeconds().c_str());
     dst_reflec->SetMetadata(metadata);
 
-    auto err = dst_band->RasterIO(GF_Write, 0, 0, DST_WIDTH, DST_HEIGHT, data.data(), DST_WIDTH, DST_HEIGHT,
-                                  GDT_Float64, 0, 0, nullptr);
-
-    if (err) {
+    if (dst_band->RasterIO(GF_Write, 0, 0, DST_WIDTH, DST_HEIGHT, data.data(), DST_WIDTH, DST_HEIGHT, GDT_Float64, 0, 0,
+                           nullptr))
+    {
         std::cerr << "Erro ao escrever arquivo de reflectância." << std::endl;
     }
 
